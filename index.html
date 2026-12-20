@@ -1,0 +1,2687 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Domi-Kiné</title>
+  <meta name="description" content="Application mobile locale de suivi des patients à domicile, géolocalisation GPS, tournées et navigation Waze." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Domi-Kiné" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#0F766E" />
+
+  <!-- Favicon SVG inline (fond sarcelle #0F766E + épingle blanche + croix médicale) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='26' fill='%230F766E'/%3E%3Cpath d='M64 20c-19.9 0-36 16.1-36 36 0 26.2 36 52 36 52s36-25.8 36-52c0-19.9-16.1-36-36-36z' fill='%23FFFFFF'/%3E%3Crect x='59' y='40' width='10' height='30' rx='2' fill='%230F766E'/%3E%3Crect x='49' y='50' width='30' height='10' rx='2' fill='%230F766E'/%3E%3C/svg%3E" />
+
+  <!-- Placeholder apple-touch-icon (remplacé dynamiquement en PNG 180x180 via canvas au démarrage) -->
+  <link id="appleTouchIconLink" rel="apple-touch-icon" sizes="180x180" href="" />
+
+  <!-- Leaflet 1.9.4 via cdnjs -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+  <style>
+    :root {
+      --primary: #0F766E;
+      --primary-dark: #115E59;
+      --primary-soft: #CCFBF1;
+      --bg: #F8FAFC;
+      --surface: #FFFFFF;
+      --surface-alt: #F1F5F9;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --text-muted: #64748B;
+      --waze: #0EA5E9;
+      --waze-dark: #0284C7;
+      --danger: #DC2626;
+      --danger-soft: #FEE2E2;
+      --success: #16A34A;
+      --success-soft: #DCFCE7;
+      --amber: #D97706;
+      --amber-soft: #FEF3C7;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.12);
+      --shadow-lg: 0 -8px 32px rgba(15, 23, 42, 0.16);
+      --radius: 16px;
+      --radius-sm: 12px;
+      --nav-h: 66px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.4;
+      overflow: hidden;
+    }
+
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: none; }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* En-tête commun */
+    .app-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: calc(var(--safe-top) + 8px) 14px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 450;
+      flex-shrink: 0;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-titles { min-width: 0; }
+    .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; line-height: 1.1; color: var(--text); }
+    .brand-sub { font-size: 12px; color: var(--text-muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .btn-header-add {
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 12px;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 13.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-header-add:active { background: var(--primary-dark); transform: scale(0.97); }
+
+    /* Conteneur des vues */
+    .app-main { flex: 1; position: relative; overflow: hidden; min-height: 0; }
+    .view { position: absolute; inset: 0; display: none; flex-direction: column; background: var(--bg); }
+    .view.active { display: flex; }
+
+    /* ==================== CARTE ==================== */
+    #map { width: 100%; height: 100%; z-index: 1; background: #E2E8F0; }
+
+    .map-top-overlay {
+      position: absolute;
+      top: calc(var(--safe-top) + 10px);
+      left: 12px;
+      right: 12px;
+      z-index: 420;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .map-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 7px 10px;
+      box-shadow: var(--shadow-md);
+      pointer-events: auto;
+    }
+    .map-brand-mini { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; color: var(--text); }
+    .tour-mode-pill {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 12.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .tour-mode-pill.active { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+
+    .map-tour-days-bar {
+      display: none;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 6px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-md);
+      pointer-events: auto;
+      align-items: center;
+    }
+    .map-tour-days-bar.open { display: flex; }
+    .map-tour-days-bar::-webkit-scrollbar { display: none; }
+
+    .map-day-btn {
+      min-height: 36px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .map-day-btn.active { background: var(--primary); color: #FFFFFF; }
+
+    .map-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--text);
+      color: #FFFFFF;
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: var(--shadow-md);
+      pointer-events: auto;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .map-banner.active { display: flex; }
+    .map-banner.tour { background: var(--primary-dark); }
+    .map-banner button {
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.2);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .map-fab-group {
+      position: absolute;
+      right: 12px;
+      bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      z-index: 410;
+    }
+    .fab-circle {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-md);
+    }
+    .fab-circle:active { transform: scale(0.94); }
+    .fab-pill {
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: var(--shadow-md);
+    }
+    .fab-pill.active { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+
+    .custom-pin { background: transparent; border: none; }
+    .custom-pin.dimmed { opacity: 0.35; }
+    .numbered-pin {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #FFFFFF;
+      border: 3px solid #FFFFFF;
+      font-weight: 800;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.32);
+    }
+    .numbered-pin.done { background: #64748B; opacity: 0.78; }
+
+    .user-pulse {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: 3px solid #FFFFFF;
+      animation: gpsPulse 2s infinite;
+    }
+    @keyframes gpsPulse {
+      0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.5); }
+      70% { box-shadow: 0 0 0 14px rgba(37, 99, 235, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+    }
+
+    /* ==================== VUES LISTE ==================== */
+    .scroll-pane { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px 32px; }
+    .inner-max { max-width: 720px; margin: 0 auto; width: 100%; }
+
+    .search-box { position: relative; display: flex; align-items: center; margin-bottom: 10px; }
+    .search-box svg { position: absolute; left: 13px; width: 18px; height: 18px; color: var(--text-muted); pointer-events: none; }
+    .search-input {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 42px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 15px;
+      outline: none;
+      box-shadow: var(--shadow-sm);
+    }
+    .search-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14); }
+    .clear-search {
+      position: absolute;
+      right: 6px;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+    .clear-search.show { display: flex; }
+
+    .chip-strip {
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 4px;
+    }
+    .chip-strip::-webkit-scrollbar { display: none; }
+
+    .filter-chip {
+      min-height: 38px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .filter-chip.active { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+
+    .day-chip {
+      min-height: 50px;
+      min-width: 56px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .day-chip .chip-count { font-size: 11px; opacity: 0.85; }
+    .day-chip.today::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--waze);
+    }
+    .day-chip.active { background: var(--primary); color: #FFFFFF; border-color: var(--primary); }
+    .day-chip.active.today::after { background: #FFFFFF; }
+
+    /* Cartes */
+    .card-list { display: flex; flex-direction: column; gap: 11px; margin-top: 10px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card.tappable:active { background: var(--surface-alt); }
+
+    .patient-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .patient-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .color-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+    .patient-name { font-weight: 800; font-size: 16px; color: var(--text); word-break: break-word; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      color: #FFFFFF;
+      white-space: nowrap;
+    }
+
+    .days-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .day-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+    }
+    .day-badge.empty { background: var(--surface-alt); color: var(--text-muted); font-weight: 600; }
+
+    .gps-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--success);
+    }
+    .gps-dot::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .gps-dot.missing { color: var(--text-muted); }
+
+    .gps-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .gps-badge.good { background: var(--success-soft); color: #166534; }
+    .gps-badge.medium { background: var(--amber-soft); color: #92400E; }
+    .gps-badge.poor { background: var(--danger-soft); color: #B91C1C; }
+
+    .meta-line { font-size: 13px; color: var(--text-muted); margin-top: 5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; word-break: break-word; }
+
+    /* Boutons */
+    .btn {
+      min-height: 44px;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      text-decoration: none;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.45; pointer-events: none; }
+    .btn-primary { background: var(--primary); color: #FFFFFF; }
+    .btn-waze { background: linear-gradient(135deg, var(--waze-dark), var(--waze)); color: #FFFFFF; box-shadow: 0 2px 8px rgba(2, 132, 199, 0.25); }
+    .btn-secondary { background: var(--surface-alt); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); }
+    .btn-icon { width: 44px; height: 44px; min-width: 44px; padding: 0; border-radius: var(--radius-sm); }
+
+    .btn-gps-capture {
+      width: 100%;
+      min-height: 50px;
+      background: var(--primary);
+      color: #FFFFFF;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 14.5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 14px;
+    }
+    .btn-gps-capture.soft {
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      border: 1.5px solid var(--primary);
+    }
+    .btn-gps-capture:disabled { opacity: 0.7; pointer-events: none; }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2.5px solid rgba(255, 255, 255, 0.35);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    .btn-gps-capture.soft .spinner { border-color: rgba(15, 118, 110, 0.25); border-top-color: var(--primary-dark); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .gps-status-card {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .gps-status-card.error { background: var(--danger-soft); border-color: #FECACA; color: #B91C1C; }
+    .gps-status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .gps-coords { font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--text); }
+
+    .ign-banner {
+      margin-top: 8px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: #EFF6FF;
+      border: 1px solid #BFDBFE;
+      color: #1E3A8A;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ign-banner-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    /* ==================== TOURNÉE ==================== */
+    .tour-summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px;
+      margin-top: 10px;
+      box-shadow: var(--shadow-sm);
+    }
+    .tour-title { margin: 0; font-size: 18px; font-weight: 800; }
+    .tour-stats { font-size: 13px; color: var(--text-muted); font-weight: 600; margin-top: 2px; }
+    .progress-bg { width: 100%; height: 8px; background: var(--surface-alt); border-radius: 999px; overflow: hidden; margin: 10px 0 12px; }
+    .progress-fill { height: 100%; background: var(--primary); border-radius: 999px; transition: width 0.25s ease; }
+
+    .tour-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+
+    .distance-connector { display: flex; justify-content: center; padding: 4px 0; }
+    .distance-pill { font-size: 11.5px; font-weight: 700; color: var(--primary-dark); background: var(--primary-soft); padding: 3px 10px; border-radius: 999px; }
+
+    .stop-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+      transition: box-shadow 0.15s ease, transform 0.12s ease;
+    }
+    .stop-card.done { background: var(--surface-alt); opacity: 0.72; }
+    .stop-card.done .stop-name { text-decoration: line-through; color: var(--text-muted); }
+    .stop-card.dragging {
+      border-color: var(--primary);
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.24);
+      z-index: 40;
+      transform: scale(1.02);
+    }
+
+    .stop-row { display: flex; align-items: flex-start; gap: 9px; }
+    .drag-handle {
+      width: 36px;
+      min-width: 36px;
+      height: 44px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      font-size: 18px;
+      font-weight: 800;
+      cursor: grab;
+    }
+    .order-badge {
+      width: 28px;
+      min-width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 8px;
+    }
+    .stop-card.done .order-badge { background: #64748B; }
+    .stop-info { flex: 1; min-width: 0; }
+    .stop-name-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .stop-name { font-weight: 800; font-size: 16px; word-break: break-word; }
+
+    .check-btn {
+      min-width: 44px;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1.5px solid #CBD5E1;
+      background: var(--surface);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .check-btn.checked { background: var(--success); border-color: var(--success); color: #FFFFFF; }
+
+    .stop-footer { display: flex; align-items: center; gap: 7px; }
+    .arrow-btn {
+      width: 42px;
+      height: 44px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .arrow-btn:disabled { opacity: 0.35; pointer-events: none; }
+
+    /* ==================== ÉTAT VIDE & RÉGLAGES ==================== */
+    .empty-state {
+      text-align: center;
+      padding: 36px 18px;
+      background: var(--surface);
+      border: 1px dashed #CBD5E1;
+      border-radius: var(--radius);
+      color: var(--text-muted);
+    }
+    .empty-state h3 { margin: 0 0 6px; font-size: 16px; font-weight: 800; color: var(--text); }
+    .empty-state p { margin: 0 0 16px; font-size: 13px; line-height: 1.5; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .panel-title { margin: 0 0 6px; font-size: 15px; font-weight: 800; }
+    .panel-text { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+    .btn-stack { display: flex; flex-direction: column; gap: 8px; }
+    .warn-box { background: var(--amber-soft); color: #92400E; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; margin-bottom: 10px; display: none; }
+    .warn-box.show { display: block; }
+
+    /* ==================== NAVIGATION BASSE ==================== */
+    .bottom-nav {
+      height: calc(var(--nav-h) + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      z-index: 450;
+      flex-shrink: 0;
+    }
+    .nav-item {
+      height: var(--nav-h);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    .nav-item svg { width: 22px; height: 22px; }
+    .nav-item.active { color: var(--primary); }
+
+    /* ==================== MODALES & SHEETS ==================== */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.52);
+      z-index: 900;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      backdrop-filter: blur(2px);
+    }
+    .backdrop.open { display: flex; }
+
+    .sheet {
+      background: var(--surface);
+      width: 100%;
+      max-width: 580px;
+      border-radius: 22px 22px 0 0;
+      padding: 10px 16px calc(20px + var(--safe-bottom));
+      max-height: 92dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      box-shadow: var(--shadow-lg);
+      animation: slideUp 0.2s ease-out;
+    }
+    .sheet.fullscreen {
+      height: 94dvh;
+      max-height: 94dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+      overflow: hidden;
+    }
+    @keyframes slideUp { from { transform: translateY(36px); opacity: 0.7; } to { transform: translateY(0); opacity: 1; } }
+
+    .sheet-handle { width: 42px; height: 5px; border-radius: 99px; background: #CBD5E1; margin: 2px auto 12px; }
+    .sheet-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .sheet-header h2 { margin: 0; font-size: 18px; font-weight: 800; }
+    .icon-close { width: 42px; height: 42px; border-radius: 50%; background: var(--surface-alt); display: flex; align-items: center; justify-content: center; font-size: 17px; }
+    .form-scroll { flex: 1; overflow-y: auto; padding: 16px; -webkit-overflow-scrolling: touch; }
+    .sheet-footer { padding: 12px 16px calc(12px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); display: flex; gap: 10px; flex-shrink: 0; }
+
+    /* Formulaire */
+    .field { margin-bottom: 15px; }
+    .field label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; color: var(--text); }
+    .input, .textarea {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 15px;
+      outline: none;
+    }
+    .textarea { min-height: 78px; resize: vertical; }
+    .input:focus, .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.14); }
+
+    .presets-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .preset-btn {
+      min-height: 36px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .color-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .swatch-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    }
+    .swatch-btn.selected { border-color: var(--text); transform: scale(1.08); }
+
+    .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+    .day-toggle {
+      min-height: 46px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .day-toggle.selected { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+
+    .autocomplete-wrap { position: relative; }
+    .suggestions-list {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 4px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-md);
+      z-index: 650;
+      max-height: 220px;
+      overflow-y: auto;
+      display: none;
+    }
+    .suggestions-list.open { display: block; }
+    .suggestion-item {
+      width: 100%;
+      text-align: left;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+    .suggestion-item:last-child { border-bottom: none; }
+
+    .form-error { background: var(--danger-soft); color: var(--danger); padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; margin-bottom: 12px; display: none; }
+    .form-error.show { display: block; }
+
+    .detail-meta { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+    .meta-row { display: flex; align-items: flex-start; gap: 10px; background: var(--surface-alt); padding: 11px 12px; border-radius: var(--radius-sm); font-size: 14px; }
+    .meta-row svg { width: 18px; height: 18px; color: var(--primary); flex-shrink: 0; margin-top: 2px; }
+
+    .quick-add-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+    .quick-add-row input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--primary); }
+
+    .confirm-box { background: var(--surface); width: min(92vw, 390px); border-radius: 18px; padding: 20px; margin: auto; box-shadow: var(--shadow-lg); text-align: center; }
+    .confirm-box h3 { margin: 0 0 8px; font-size: 18px; font-weight: 800; }
+    .confirm-box p { margin: 0 0 18px; font-size: 14px; color: var(--text-muted); line-height: 1.45; }
+    .confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    /* PIN Lock */
+    .pin-lock { position: fixed; inset: 0; background: var(--bg); z-index: 2000; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+    .pin-lock.active { display: flex; }
+    .pin-dots { display: flex; gap: 14px; margin: 18px 0 26px; }
+    .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--primary); }
+    .pin-dot.filled { background: var(--primary); }
+    .pin-pad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px; }
+    .pin-key { width: 72px; height: 72px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); font-size: 24px; font-weight: 700; box-shadow: var(--shadow-sm); }
+
+    /* Toasts */
+    .toast-container {
+      position: fixed;
+      left: 50%;
+      bottom: calc(var(--nav-h) + var(--safe-bottom) + 14px);
+      transform: translateX(-50%);
+      z-index: 1500;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: center;
+      width: 92%;
+      max-width: 440px;
+      pointer-events: none;
+    }
+    .toast {
+      background: rgba(15, 23, 42, 0.95);
+      color: #FFFFFF;
+      padding: 11px 15px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 100%;
+      pointer-events: auto;
+    }
+    .toast-undo { background: rgba(255, 255, 255, 0.18); color: #7DD3FC; font-weight: 800; font-size: 12px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+  </style>
+</head>
+<body>
+
+  <!-- Écran de verrouillage PIN local -->
+  <div id="pinLockScreen" class="pin-lock" role="dialog" aria-modal="true">
+    <div class="brand-icon" style="width:54px;height:54px;border-radius:16px;margin-bottom:12px;">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    </div>
+    <h2 style="margin:0;font-size:20px;font-weight:800;">Domi-Kiné verrouillé</h2>
+    <p id="pinLockMsg" style="margin:6px 0 0;font-size:13px;color:var(--text-muted);text-align:center;">Saisissez votre code PIN à 4 chiffres</p>
+    <div class="pin-dots" id="pinDots"><div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div><div class="pin-dot"></div></div>
+    <div class="pin-pad" id="pinPad"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- En-tête affiché sur Patients / Tournée / Réglages -->
+    <header class="app-header" id="mainHeader" style="display:none;">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 2C7.6 2 4 5.6 4 10c0 5.8 8 12 8 12s8-6.2 8-12c0-4.4-3.6-8-8-8z" fill="#FFFFFF"/><rect x="11" y="6.2" width="2" height="7.6" rx="0.6" fill="#0F766E"/><rect x="8.2" y="9" width="7.6" height="2" rx="0.6" fill="#0F766E"/></svg>
+        </div>
+        <div class="brand-titles">
+          <div class="brand-name" id="headerTitle">Domi-Kiné</div>
+          <div class="brand-sub" id="headerSub">0 patient</div>
+        </div>
+      </div>
+      <button type="button" class="btn-header-add" id="headerAddBtn">+ Ajouter</button>
+    </header>
+
+    <main class="app-main">
+      <!-- ONGLET 1 : CARTE -->
+      <section id="viewMap" class="view active" aria-label="Carte">
+        <div id="map"></div>
+
+        <div class="map-top-overlay">
+          <div class="map-top-bar">
+            <div class="map-brand-mini">
+              <div class="brand-icon" style="width:28px;height:28px;border-radius:8px;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2C7.6 2 4 5.6 4 10c0 5.8 8 12 8 12s8-6.2 8-12c0-4.4-3.6-8-8-8z" fill="#FFFFFF"/><rect x="11" y="6.2" width="2" height="7.6" rx="0.6" fill="#0F766E"/><rect x="8.2" y="9" width="7.6" height="2" rx="0.6" fill="#0F766E"/></svg>
+              </div>
+              <span>Domi-Kiné</span>
+            </div>
+            <button type="button" class="tour-mode-pill" id="btnToggleMapTourMode">Mode Tournée</button>
+          </div>
+
+          <div class="map-tour-days-bar" id="mapTourDaysBar"></div>
+
+          <div class="map-banner" id="mapBanner">
+            <span id="mapBannerText"></span>
+            <button type="button" id="mapBannerAction">Quitter</button>
+          </div>
+        </div>
+
+        <div class="map-fab-group">
+          <button type="button" class="fab-pill" id="btnPinMode">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Repère
+          </button>
+          <button type="button" class="fab-circle" id="btnRecenter" title="Recadrer" aria-label="Recadrer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          </button>
+          <button type="button" class="fab-circle" id="btnLocateMe" title="Ma position GPS" aria-label="Ma position GPS">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- ONGLET 2 : PATIENTS -->
+      <section id="viewPatients" class="view" aria-label="Patients">
+        <div class="scroll-pane">
+          <div class="inner-max">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="patientsSearchInput" class="search-input" placeholder="Rechercher nom, pathologie, adresse…" />
+              <button type="button" id="clearPatientsSearch" class="clear-search" aria-label="Effacer">✕</button>
+            </div>
+            <div class="chip-strip" id="patientsDayFilterStrip"></div>
+            <div class="card-list" id="patientsListContainer"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ONGLET 3 : TOURNÉE -->
+      <section id="viewTour" class="view" aria-label="Tournée">
+        <div class="scroll-pane">
+          <div class="inner-max">
+            <div class="chip-strip" id="tourDayStrip"></div>
+            <div id="tourSummaryContainer"></div>
+            <div class="card-list" id="tourStopsContainer"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ONGLET 4 : RÉGLAGES -->
+      <section id="viewSettings" class="view" aria-label="Réglages">
+        <div class="scroll-pane">
+          <div class="inner-max">
+            <div class="panel">
+              <h3 class="panel-title">Confidentialité & Sécurité</h3>
+              <p class="panel-text">Verrouillez l'accès à Domi-Kiné sur cet appareil grâce à un code PIN local à 4 chiffres (empreinte SHA-256).</p>
+              <div id="pinHttpsWarning" class="warn-box">Le chiffrement SHA-256 (<code>crypto.subtle</code>) nécessite HTTPS ou localhost. Ouvrez Domi-Kiné en HTTPS pour activer le code PIN.</div>
+              <div class="btn-stack">
+                <button type="button" class="btn btn-secondary" id="btnTogglePin">Activer le code PIN</button>
+                <button type="button" class="btn btn-secondary" id="btnChangePin" style="display:none;">Changer le code PIN</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3 class="panel-title">Sauvegardes locales (JSON)</h3>
+              <p class="panel-text" id="lastExportLabel">Dernière sauvegarde : aucune exportation effectuée.</p>
+              <div class="btn-stack">
+                <button type="button" class="btn btn-primary" id="btnExportJson">Exporter en JSON</button>
+                <button type="button" class="btn btn-secondary" id="btnImportJson">Importer un JSON</button>
+                <input type="file" id="importFileInput" accept=".json,application/json" hidden />
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3 class="panel-title">Données & Vie privée</h3>
+              <p class="panel-text" style="margin-bottom:0;">
+                <strong>100 % des fiches patients</strong> restent stockées localement dans votre téléphone (<code>localStorage</code>) et ne sont jamais envoyées vers un serveur.<br /><br />
+                Une connexion internet reste nécessaire pour charger les <strong>tuiles OpenStreetMap</strong>, rechercher des adresses (<strong>IGN Géoplateforme</strong>) et lancer la navigation <strong>Waze</strong>.<br /><br />
+                <em>Pensez à exporter régulièrement une sauvegarde JSON et ne déposez jamais vos fichiers JSON de patients sur un dépôt public comme GitHub.</em>
+              </p>
+            </div>
+
+            <div class="panel" style="border-color:#FECACA;">
+              <h3 class="panel-title" style="color:var(--danger);">Zone de danger</h3>
+              <p class="panel-text">Supprime définitivement tous les patients, positions GPS et tournées enregistrés sur ce téléphone.</p>
+              <button type="button" class="btn btn-danger" id="btnClearAllData" style="width:100%;">Effacer toutes les données</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Barre de navigation basse (4 onglets) -->
+    <nav class="bottom-nav" aria-label="Navigation principale">
+      <button type="button" class="nav-item active" data-tab="map">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+        <span>Carte</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="patients">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Patients</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="tour">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+        <span>Tournée</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Réglages</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- BOTTOM SHEET : DÉTAIL PATIENT -->
+  <div id="detailBackdrop" class="backdrop" role="dialog" aria-modal="true">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+        <div>
+          <h2 id="detailName" style="margin:0 0 6px;font-size:20px;font-weight:800;"></h2>
+          <span class="pill" id="detailBadge"></span>
+        </div>
+        <button type="button" class="icon-close" id="closeDetailBtn" aria-label="Fermer">✕</button>
+      </div>
+      <div class="days-badges" id="detailDays" style="margin-top:10px;"></div>
+      <div class="detail-meta" id="detailMeta"></div>
+
+      <!-- Carte GPS dédiée + bouton Capture GPS -->
+      <div id="detailGpsCard"></div>
+      <button type="button" id="detailGpsBtn" class="btn-gps-capture" style="margin-top:10px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+        <span>Capter ma position GPS et enregistrer</span>
+      </button>
+      <div id="detailIgnBanner"></div>
+
+      <a id="detailWazeBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-waze" style="width:100%;min-height:48px;font-size:15px;margin-top:12px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+        Ouvrir dans Waze
+      </a>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:9px;">
+        <button type="button" class="btn btn-secondary" id="detailEditBtn" style="font-size:13px;">Modifier</button>
+        <button type="button" class="btn btn-secondary" id="detailCenterBtn" style="font-size:13px;">Centrer</button>
+        <button type="button" class="btn btn-danger" id="detailDeleteBtn" style="font-size:13px;">Supprimer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE : CRÉATION / ÉDITION PATIENT -->
+  <div id="formBackdrop" class="backdrop" role="dialog" aria-modal="true">
+    <div class="sheet fullscreen">
+      <div class="sheet-header">
+        <h2 id="formTitle">Nouveau patient</h2>
+        <button type="button" class="icon-close" id="closeFormBtn" aria-label="Fermer">✕</button>
+      </div>
+      <div class="form-scroll">
+        <div id="formError" class="form-error"></div>
+
+        <div class="field">
+          <label for="fName">Nom du patient *</label>
+          <input type="text" id="fName" class="input" placeholder="ex. Martin Claire" maxlength="100" />
+        </div>
+
+        <div class="field">
+          <label for="fPathology">Pathologie *</label>
+          <input type="text" id="fPathology" class="input" placeholder="ex. Lombalgie, Post-op PTH/PTG…" maxlength="100" />
+          <div class="presets-row" id="pathologySuggestions"></div>
+          <div class="color-swatches" id="colorSwatches"></div>
+        </div>
+
+        <div class="field">
+          <label for="fAddress">Adresse</label>
+          <div class="autocomplete-wrap">
+            <input type="text" id="fAddress" class="input" placeholder="Rechercher une adresse (IGN Géoplateforme)…" autocomplete="off" />
+            <div id="addressSuggestions" class="suggestions-list"></div>
+          </div>
+        </div>
+
+        <!-- Section Localisation dédiée -->
+        <div class="field" style="background:var(--surface-alt);border:1px solid var(--border);border-radius:14px;padding:12px;">
+          <label style="margin-bottom:8px;">Localisation GPS</label>
+          <button type="button" id="formGpsBtn" class="btn-gps-capture soft" style="min-height:46px;">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+            <span>Capter ma position GPS actuelle</span>
+          </button>
+          <div id="formGpsCard"></div>
+          <div id="formIgnBanner"></div>
+          <details style="margin-top:10px;">
+            <summary style="font-size:12.5px;font-weight:700;color:var(--primary);cursor:pointer;">Latitude / Longitude manuelles</summary>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+              <input type="number" step="any" id="fLat" class="input" placeholder="Latitude" />
+              <input type="number" step="any" id="fLon" class="input" placeholder="Longitude" />
+            </div>
+          </details>
+        </div>
+
+        <div class="field">
+          <label>Jours de passage</label>
+          <div class="days-grid" id="formDaysGrid"></div>
+          <div class="presets-row">
+            <button type="button" class="preset-btn" data-preset="mon,tue,wed,thu,fri">Lun–Ven</button>
+            <button type="button" class="preset-btn" data-preset="mon,wed,fri">Lun/Mer/Ven</button>
+            <button type="button" class="preset-btn" data-preset="tue,thu">Mar/Jeu</button>
+            <button type="button" class="preset-btn" data-preset="">Aucun</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="fNotes">Notes / Accès (interphone, étage, parking…)</label>
+          <textarea id="fNotes" class="textarea" placeholder="Code porte, étage, stationnement…"></textarea>
+        </div>
+      </div>
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-secondary" id="cancelFormBtn" style="flex:1;">Annuler</button>
+        <button type="button" class="btn btn-primary" id="saveFormBtn" style="flex:2;">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE : AJOUT MULTI-SÉLECTION À LA TOURNÉE -->
+  <div id="multiAddBackdrop" class="backdrop" role="dialog" aria-modal="true">
+    <div class="sheet fullscreen" style="height:82dvh;max-height:82dvh;">
+      <div class="sheet-header">
+        <h2 id="multiAddTitle">Ajouter à la tournée</h2>
+        <button type="button" class="icon-close" id="closeMultiAddBtn" aria-label="Fermer">✕</button>
+      </div>
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);flex-shrink:0;">
+        <div class="search-box" style="margin-bottom:0;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="multiAddSearch" class="search-input" placeholder="Filtrer les patients…" />
+        </div>
+      </div>
+      <div class="form-scroll" style="padding:0;" id="multiAddList"></div>
+      <div class="sheet-footer">
+        <button type="button" class="btn btn-secondary" id="cancelMultiAddBtn" style="flex:1;">Annuler</button>
+        <button type="button" class="btn btn-primary" id="saveMultiAddBtn" style="flex:2;">Appliquer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE : CONFIRMATION / CHOIX -->
+  <div id="confirmBackdrop" class="backdrop" style="align-items:center;" role="alertdialog" aria-modal="true">
+    <div class="confirm-box">
+      <h3 id="confirmTitle">Confirmation</h3>
+      <p id="confirmMessage"></p>
+      <div class="confirm-actions" id="confirmActions"></div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ================= CONSTANTES ================= */
+      const STORAGE_KEY = 'domikine_state_v1';
+      const LEGACY_KEYS = ['domimap_state_v2', 'domimap_patients_v1'];
+
+      const DAYS = [
+        { key: 'mon', short: 'Lun', full: 'Lundi', jsDay: 1 },
+        { key: 'tue', short: 'Mar', full: 'Mardi', jsDay: 2 },
+        { key: 'wed', short: 'Mer', full: 'Mercredi', jsDay: 3 },
+        { key: 'thu', short: 'Jeu', full: 'Jeudi', jsDay: 4 },
+        { key: 'fri', short: 'Ven', full: 'Vendredi', jsDay: 5 },
+        { key: 'sat', short: 'Sam', full: 'Samedi', jsDay: 6 },
+        { key: 'sun', short: 'Dim', full: 'Dimanche', jsDay: 0 }
+      ];
+      const DAY_KEYS = DAYS.map((d) => d.key);
+
+      const PATHOLOGY_SUGGESTIONS = [
+        { label: 'Lombalgie', color: '#0F766E' },
+        { label: 'Post-op PTH/PTG', color: '#0284C7' },
+        { label: 'AVC / Neuro', color: '#7C3AED' },
+        { label: 'Respiratoire', color: '#0D9488' },
+        { label: "Perte d'autonomie", color: '#D97706' },
+        { label: 'Traumato / Entorse', color: '#E11D48' }
+      ];
+      const COLOR_SWATCHES = ['#0F766E', '#0284C7', '#7C3AED', '#D97706', '#E11D48', '#16A34A', '#475569'];
+
+      /* ================= ÉTAT ================= */
+      let state = createEmptyState();
+      let activeTab = 'map';
+      let patientsSearch = '';
+      let patientsDayFilter = 'all';
+      let selectedTourDay = getTodayKey();
+      let mapTourModeDay = null;
+      let userLocation = null;
+
+      let map = null;
+      let markersLayer = null;
+      let tourLayer = null;
+      let userMarker = null;
+      let isPinMode = false;
+
+      let selectedDetailId = null;
+      let editingPatientId = null;
+      let formColor = '#0F766E';
+      let formDays = new Set();
+      let formLat = null;
+      let formLon = null;
+      let formGpsAccuracy = null;
+      let formGpsUpdatedAt = null;
+      let multiAddSelection = new Set();
+
+      let autocompleteTimer = null;
+      let autocompleteAbort = null;
+      let pinEntry = '';
+      let pinMode = 'unlock';
+
+      const $ = (id) => document.getElementById(id);
+
+      function createEmptyState() {
+        return {
+          patients: [],
+          tours: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] },
+          completedByWeek: {},
+          settings: { pinHash: null, lastExportAt: null }
+        };
+      }
+
+      /* ================= ICONE APPLE-TOUCH-ICON 180x180 PNG ================= */
+      function generateAppleTouchIcon() {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 180;
+          canvas.height = 180;
+          const ctx = canvas.getContext('2d');
+          // Fond carré plein #0F766E (sans transparence ni coins arrondis pré-appliqués)
+          ctx.fillStyle = '#0F766E';
+          ctx.fillRect(0, 0, 180, 180);
+
+          // Épingle de carte blanche centrée
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(90, 74, 38, Math.PI, 0, false);
+          ctx.bezierCurveTo(128, 108, 104, 134, 90, 152);
+          ctx.bezierCurveTo(76, 134, 52, 108, 52, 74);
+          ctx.closePath();
+          ctx.fill();
+
+          // Croix médicale #0F766E à l'intérieur de l'épingle
+          ctx.fillStyle = '#0F766E';
+          ctx.fillRect(82, 52, 16, 44);
+          ctx.fillRect(68, 66, 44, 16);
+
+          const dataUrl = canvas.toDataURL('image/png');
+          const link = $('appleTouchIconLink');
+          if (link) link.href = dataUrl;
+        } catch {}
+      }
+
+      /* ================= UTILITAIRES ================= */
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function getDayInfo(key) { return DAYS.find((d) => d.key === key) || DAYS[0]; }
+      function getTodayKey() { return (DAYS.find((d) => d.jsDay === new Date().getDay()) || DAYS[0]).key; }
+
+      function getMondayIso(date = new Date()) {
+        const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const diff = (d.getDay() + 6) % 7;
+        d.setDate(d.getDate() - diff);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+
+      function isFiniteNum(v) { return typeof v === 'number' && Number.isFinite(v); }
+      function hasCoords(p) { return p && isFiniteNum(p.lat) && isFiniteNum(p.lon); }
+
+      function buildWazeUrl(lat, lon, address) {
+        if (isFiniteNum(lat) && isFiniteNum(lon)) {
+          return `https://waze.com/ul?ll=${encodeURIComponent(`${lat},${lon}`)}&navigate=yes`;
+        }
+        return `https://waze.com/ul?q=${encodeURIComponent(address || '')}&navigate=yes`;
+      }
+
+      function haversineMeters(lat1, lon1, lat2, lon2) {
+        const R = 6371000;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) ** 2 +
+          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function formatDistance(meters) {
+        if (meters < 1000) return `${Math.round(meters)} m`;
+        return `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
+      }
+
+      function formatDateTimeFr(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+
+      function accuracyBadgeHtml(acc) {
+        if (!isFiniteNum(acc)) return '';
+        const cls = acc <= 20 ? 'good' : (acc <= 50 ? 'medium' : 'poor');
+        return `<span class="gps-badge ${cls}">± ${Math.round(acc)} m</span>`;
+      }
+
+      function showToast(msg, opts = {}) {
+        const { undoLabel, onUndo, duration = onUndo ? 5500 : 2800 } = opts;
+        const el = document.createElement('div');
+        el.className = 'toast';
+        const span = document.createElement('span');
+        span.textContent = msg;
+        el.appendChild(span);
+        if (onUndo) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'toast-undo';
+          btn.textContent = undoLabel || 'Annuler';
+          btn.addEventListener('click', () => { onUndo(); el.remove(); });
+          el.appendChild(btn);
+        }
+        $('toastContainer').appendChild(el);
+        setTimeout(() => {
+          if (!el.isConnected) return;
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, duration);
+      }
+
+      function showDialog(title, message, buttons) {
+        $('confirmTitle').textContent = title;
+        $('confirmMessage').textContent = message;
+        const actions = $('confirmActions');
+        actions.innerHTML = '';
+        actions.style.gridTemplateColumns = buttons.length === 3 ? '1fr' : '1fr 1fr';
+        buttons.forEach((b) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `btn ${b.cls || 'btn-secondary'}`;
+          btn.textContent = b.label;
+          btn.addEventListener('click', () => {
+            $('confirmBackdrop').classList.remove('open');
+            if (b.onClick) b.onClick();
+          });
+          actions.appendChild(btn);
+        });
+        $('confirmBackdrop').classList.add('open');
+      }
+
+      /* ================= STOCKAGE & MIGRATION ================= */
+      function normalizeDayKey(k) {
+        const map = { lun: 'mon', mar: 'tue', mer: 'wed', jeu: 'thu', ven: 'fri', sam: 'sat', dim: 'sun' };
+        const low = String(k || '').toLowerCase();
+        if (DAY_KEYS.includes(low)) return low;
+        return map[low] || null;
+      }
+
+      function sanitizeState(raw) {
+        const clean = createEmptyState();
+        if (!raw || typeof raw !== 'object') return clean;
+
+        const now = Date.now();
+        const arr = Array.isArray(raw.patients) ? raw.patients : [];
+        const seen = new Set();
+
+        clean.patients = arr.map((p) => {
+          if (!p || typeof p !== 'object') return null;
+          const id = String(p.id || ('p-' + now + '-' + Math.random().toString(36).slice(2, 7)));
+          if (seen.has(id)) return null;
+          seen.add(id);
+
+          const rawDays = Array.isArray(p.visitDays) ? p.visitDays : (Array.isArray(p.days) ? p.days : []);
+          const visitDays = [...new Set(rawDays.map(normalizeDayKey).filter(Boolean))];
+          const lat = isFiniteNum(p.lat) ? p.lat : null;
+          const lon = isFiniteNum(p.lon) ? p.lon : (isFiniteNum(p.lng) ? p.lng : null);
+
+          return {
+            id,
+            name: String(p.name || 'Patient').trim(),
+            pathology: String(p.pathology || '').trim(),
+            color: String(p.color || '#0F766E'),
+            address: String(p.address || '').trim(),
+            notes: String(p.notes || '').trim(),
+            lat,
+            lon,
+            gpsAccuracy: isFiniteNum(p.gpsAccuracy) ? Math.round(p.gpsAccuracy) : null,
+            gpsUpdatedAt: typeof p.gpsUpdatedAt === 'string' ? p.gpsUpdatedAt : null,
+            visitDays,
+            createdAt: Number(p.createdAt) || now,
+            updatedAt: Number(p.updatedAt) || now
+          };
+        }).filter(Boolean);
+
+        const validIds = new Set(clean.patients.map((p) => p.id));
+        const srcTours = raw.tours || {};
+        DAY_KEYS.forEach((day) => {
+          const frKey = Object.entries({ mon: 'lun', tue: 'mar', wed: 'mer', thu: 'jeu', fri: 'ven', sat: 'sam', sun: 'dim' })[0];
+          const legacyFrMap = { mon: 'lun', tue: 'mar', wed: 'mer', thu: 'jeu', fri: 'ven', sat: 'sam', sun: 'dim' };
+          const list = Array.isArray(srcTours[day]) ? srcTours[day] : (Array.isArray(srcTours[legacyFrMap[day]]) ? srcTours[legacyFrMap[day]] : []);
+          const out = [], inOut = new Set();
+          list.forEach((id) => {
+            const p = clean.patients.find((x) => x.id === id);
+            if (p && p.visitDays.includes(day) && !inOut.has(id)) { out.push(id); inOut.add(id); }
+          });
+          clean.patients.forEach((p) => {
+            if (p.visitDays.includes(day) && !inOut.has(p.id)) { out.push(p.id); inOut.add(p.id); }
+          });
+          clean.tours[day] = out;
+        });
+
+        if (raw.completedByWeek && typeof raw.completedByWeek === 'object') {
+          const legacyFrMap = { lun: 'mon', mar: 'tue', mer: 'wed', jeu: 'thu', ven: 'fri', sam: 'sat', sun: 'sun' };
+          Object.keys(raw.completedByWeek).forEach((wk) => {
+            const wkObj = raw.completedByWeek[wk];
+            if (!wkObj || typeof wkObj !== 'object') return;
+            clean.completedByWeek[wk] = {};
+            DAY_KEYS.forEach((d) => { clean.completedByWeek[wk][d] = []; });
+            Object.keys(wkObj).forEach((k) => {
+              const nk = DAY_KEYS.includes(k) ? k : legacyFrMap[k];
+              if (nk && Array.isArray(wkObj[k])) {
+                clean.completedByWeek[wk][nk] = [...new Set(wkObj[k].filter((id) => validIds.has(id)))];
+              }
+            });
+          });
+        }
+
+        const pinHash = raw.settings?.pinHash ?? raw.pinHash ?? null;
+        clean.settings = {
+          pinHash: typeof pinHash === 'string' ? pinHash : null,
+          lastExportAt: typeof raw.settings?.lastExportAt === 'string' ? raw.settings.lastExportAt : null
+        };
+        return clean;
+      }
+
+      function syncPatientTours(patient) {
+        DAY_KEYS.forEach((day) => {
+          const arr = state.tours[day] || [];
+          const i = arr.indexOf(patient.id);
+          if (patient.visitDays.includes(day)) {
+            if (i === -1) arr.push(patient.id);
+          } else {
+            if (i !== -1) arr.splice(i, 1);
+          }
+          state.tours[day] = arr;
+        });
+      }
+
+      function saveState() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+        catch { showToast('Impossible de sauvegarder localement'); }
+      }
+
+      function loadState() {
+        try {
+          const current = localStorage.getItem(STORAGE_KEY);
+          if (current) { state = sanitizeState(JSON.parse(current)); return; }
+          for (const key of LEGACY_KEYS) {
+            const legacy = localStorage.getItem(key);
+            if (legacy) {
+              const parsed = JSON.parse(legacy);
+              state = sanitizeState(Array.isArray(parsed) ? { patients: parsed } : parsed);
+              saveState();
+              showToast('Données migrées vers Domi-Kiné');
+              return;
+            }
+          }
+        } catch { state = createEmptyState(); }
+      }
+
+      /* ================= API IGN GÉOPLATEFORME & GPS ================= */
+      async function ignSearch(query, signal) {
+        const res = await fetch(`https://data.geopf.fr/geocodage/search?q=${encodeURIComponent(query)}&limit=5`, { signal });
+        if (!res.ok) throw new Error('Service IGN indisponible');
+        const data = await res.json();
+        return (data.features || []).map((f) => ({
+          label: f.properties?.label || '',
+          lon: f.geometry?.coordinates?.[0],
+          lat: f.geometry?.coordinates?.[1]
+        })).filter((it) => it.label && isFiniteNum(it.lat) && isFiniteNum(it.lon));
+      }
+
+      async function ignReverse(lon, lat) {
+        const res = await fetch(`https://data.geopf.fr/geocodage/reverse?lon=${encodeURIComponent(lon)}&lat=${encodeURIComponent(lat)}&limit=1`);
+        if (!res.ok) throw new Error('Service IGN indisponible');
+        const data = await res.json();
+        return data.features?.[0]?.properties?.label || '';
+      }
+
+      function getGpsPosition() {
+        return new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            reject({ customMsg: 'La géolocalisation n’est pas disponible sur cet appareil.' });
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 15000,
+            maximumAge: 0
+          });
+        });
+      }
+
+      function formatGpsError(err) {
+        if (err.customMsg) return err.customMsg;
+        if (err.code === 1) return 'Accès GPS refusé. Autorisez la localisation dans les réglages de Safari / iPhone.';
+        if (err.code === 2) return 'Position GPS introuvable. Activez la localisation et réessayez à l’extérieur.';
+        if (err.code === 3) return 'Délai dépassé pour capter le signal GPS. Réessayez.';
+        return 'Erreur lors de la récupération du GPS.';
+      }
+
+      /* ================= ONGLET 1 : CARTE ================= */
+      function initMap() {
+        map = L.map('map', { zoomControl: false, attributionControl: true }).setView([46.6, 2.4], 6);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+        markersLayer = L.layerGroup().addTo(map);
+        tourLayer = L.layerGroup().addTo(map);
+
+        map.on('click', async (e) => {
+          if (!isPinMode) return;
+          const { lat, lng } = e.latlng;
+          exitPinMode();
+          openPatientModal(null, { lat: Number(lat.toFixed(6)), lon: Number(lng.toFixed(6)) });
+          try {
+            const addr = await ignReverse(lng, lat);
+            if (addr && !$('fAddress').value.trim()) $('fAddress').value = addr;
+          } catch {
+            showToast('Adresse introuvable hors ligne (coordonnées enregistrées)');
+          }
+        });
+
+        renderMap();
+        if (state.patients.some(hasCoords)) fitVisibleBounds(false);
+      }
+
+      function createPatientPin(color, name, dimmed = false) {
+        const initials = (name || '?').trim().split(/\s+/).slice(0, 2).map((s) => s[0]).join('').toUpperCase();
+        const svg = `<svg width="34" height="42" viewBox="0 0 34 42" xmlns="http://www.w3.org/2000/svg">
+          <path d="M17 1C8.2 1 1 8.2 1 17c0 11.4 16 24 16 24s16-12.6 16-24C33 8.2 25.8 1 17 1z" fill="${escapeHtml(color)}" stroke="#FFFFFF" stroke-width="2.2"/>
+          <circle cx="17" cy="16.5" r="9.5" fill="rgba(255,255,255,0.22)"/>
+          <text x="17" y="20" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="800" font-family="sans-serif">${escapeHtml(initials)}</text>
+        </svg>`;
+        return L.divIcon({ className: `custom-pin ${dimmed ? 'dimmed' : ''}`, html: svg, iconSize: [34, 42], iconAnchor: [17, 41] });
+      }
+
+      function getCompletedSet(dayKey) {
+        const wk = getMondayIso();
+        return new Set(state.completedByWeek?.[wk]?.[dayKey] || []);
+      }
+
+      function renderMapTourDaysBar() {
+        const bar = $('mapTourDaysBar');
+        bar.innerHTML = DAYS.map((d) =>
+          `<button type="button" class="map-day-btn ${mapTourModeDay === d.key ? 'active' : ''}" data-day="${d.key}">${d.short}</button>`
+        ).join('');
+        bar.querySelectorAll('.map-day-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            mapTourModeDay = b.dataset.day;
+            renderMapTourDaysBar();
+            renderMap();
+            fitVisibleBounds(false);
+          });
+        });
+      }
+
+      function renderMap() {
+        if (!map || !markersLayer || !tourLayer) return;
+        markersLayer.clearLayers();
+        tourLayer.clearLayers();
+
+        const tourBtn = $('btnToggleMapTourMode');
+        if (mapTourModeDay) {
+          tourBtn.classList.add('active');
+          tourBtn.textContent = `Tournée · ${getDayInfo(mapTourModeDay).short}`;
+          const info = getDayInfo(mapTourModeDay);
+          const doneSet = getCompletedSet(mapTourModeDay);
+          const tourIds = state.tours[mapTourModeDay] || [];
+          const tourIdSet = new Set(tourIds);
+          const stops = tourIds.map((id) => state.patients.find((p) => p.id === id)).filter(Boolean);
+          const geoStops = stops.filter(hasCoords);
+
+          // Marqueurs grisés pour les patients hors tournée
+          state.patients.forEach((p) => {
+            if (tourIdSet.has(p.id) || !hasCoords(p)) return;
+            const m = L.marker([p.lat, p.lon], { icon: createPatientPin(p.color, p.name, true) });
+            m.on('click', () => { if (!isPinMode) openDetailSheet(p.id); });
+            m.addTo(markersLayer);
+          });
+
+          // Polyligne en pointillés #0F766E
+          if (geoStops.length >= 2) {
+            L.polyline(geoStops.map((p) => [p.lat, p.lon]), {
+              color: '#0F766E', weight: 4, opacity: 0.9, dashArray: '8, 8'
+            }).addTo(tourLayer);
+          }
+
+          // Marqueurs numérotés 1, 2, 3…
+          stops.forEach((p, idx) => {
+            if (!hasCoords(p)) return;
+            const isDone = doneSet.has(p.id);
+            const icon = L.divIcon({
+              className: 'custom-pin',
+              html: `<div class="numbered-pin ${isDone ? 'done' : ''}">${isDone ? '✓' : idx + 1}</div>`,
+              iconSize: [34, 34], iconAnchor: [17, 17]
+            });
+            const m = L.marker([p.lat, p.lon], { icon });
+            m.on('click', () => { if (!isPinMode) openDetailSheet(p.id); });
+            m.addTo(tourLayer);
+          });
+
+          if (!isPinMode) {
+            const doneCount = stops.filter((p) => doneSet.has(p.id)).length;
+            $('mapBanner').className = 'map-banner active tour';
+            $('mapBannerText').textContent = `Tournée ${info.full} : ${doneCount} / ${stops.length} réalisés`;
+            $('mapBannerAction').textContent = 'Quitter';
+          }
+          return;
+        }
+
+        tourBtn.classList.remove('active');
+        tourBtn.textContent = 'Mode Tournée';
+        if (!isPinMode) $('mapBanner').className = 'map-banner';
+
+        state.patients.forEach((p) => {
+          if (!hasCoords(p)) return;
+          const m = L.marker([p.lat, p.lon], { icon: createPatientPin(p.color, p.name, false) });
+          m.on('click', () => { if (!isPinMode) openDetailSheet(p.id); });
+          m.addTo(markersLayer);
+        });
+      }
+
+      function fitVisibleBounds(notify = true) {
+        if (!map) return;
+        const src = mapTourModeDay
+          ? (state.tours[mapTourModeDay] || []).map((id) => state.patients.find((p) => p.id === id))
+          : state.patients;
+        const pts = src.filter(hasCoords).map((p) => [p.lat, p.lon]);
+        if (pts.length === 0) { if (notify) showToast('Aucun patient localisé'); return; }
+        if (pts.length === 1) map.setView(pts[0], 15, { animate: true });
+        else map.fitBounds(pts, { padding: [70, 70], maxZoom: 16, animate: true });
+      }
+
+      async function locateMe() {
+        showToast('Recherche de votre position GPS…', { duration: 1500 });
+        try {
+          const pos = await getGpsPosition();
+          userLocation = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          if (!userMarker) {
+            userMarker = L.marker([userLocation.lat, userLocation.lon], {
+              icon: L.divIcon({ className: '', html: '<div class="user-pulse"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+              zIndexOffset: 1000
+            }).addTo(map);
+          } else userMarker.setLatLng([userLocation.lat, userLocation.lon]);
+          map.setView([userLocation.lat, userLocation.lon], 15, { animate: true });
+        } catch (err) {
+          showToast(formatGpsError(err));
+        }
+      }
+
+      function enterPinMode() {
+        isPinMode = true;
+        $('btnPinMode').classList.add('active');
+        $('mapBanner').className = 'map-banner active';
+        $('mapBannerText').textContent = 'Touchez la carte pour placer un patient';
+        $('mapBannerAction').textContent = 'Annuler';
+        $('map').style.cursor = 'crosshair';
+      }
+      function exitPinMode() {
+        isPinMode = false;
+        $('btnPinMode').classList.remove('active');
+        $('map').style.cursor = '';
+        renderMap();
+      }
+
+      /* ================= ONGLET 2 : PATIENTS ================= */
+      function renderPatientsDayFilterStrip() {
+        const el = $('patientsDayFilterStrip');
+        el.innerHTML = `<button type="button" class="filter-chip ${patientsDayFilter === 'all' ? 'active' : ''}" data-day="all">Tous</button>` +
+          DAYS.map((d) => `<button type="button" class="filter-chip ${patientsDayFilter === d.key ? 'active' : ''}" data-day="${d.key}">${d.short}</button>`).join('');
+        el.querySelectorAll('.filter-chip').forEach((b) => {
+          b.addEventListener('click', () => { patientsDayFilter = b.dataset.day; renderPatientsDayFilterStrip(); renderPatientsList(); });
+        });
+      }
+
+      function renderPatientsList() {
+        const q = patientsSearch.trim().toLowerCase();
+        const filtered = state.patients.filter((p) => {
+          if (patientsDayFilter !== 'all' && !p.visitDays.includes(patientsDayFilter)) return false;
+          if (q && !`${p.name} ${p.pathology} ${p.address}`.toLowerCase().includes(q)) return false;
+          return true;
+        }).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+
+        const el = $('patientsListContainer');
+        if (filtered.length === 0) {
+          el.innerHTML = `<div class="empty-state">
+            <h3>Aucun patient</h3>
+            <p>Ajoutez votre premier patient pour le localiser sur la carte et organiser vos tournées.</p>
+            <button type="button" class="btn btn-primary" id="emptyAddBtn">Ajouter un patient</button>
+          </div>`;
+          $('emptyAddBtn')?.addEventListener('click', () => openPatientModal(null));
+          return;
+        }
+
+        el.innerHTML = filtered.map((p) => {
+          const daysHtml = p.visitDays.length
+            ? DAYS.filter((d) => p.visitDays.includes(d.key)).map((d) => `<span class="day-badge">${d.short}</span>`).join('')
+            : `<span class="day-badge empty">Aucun jour</span>`;
+          const gpsHtml = hasCoords(p)
+            ? `<span class="gps-dot">GPS ok</span>`
+            : `<span class="gps-dot missing">Sans GPS</span>`;
+          return `<article class="card tappable" data-id="${escapeHtml(p.id)}">
+            <div class="patient-row">
+              <div style="min-width:0;flex:1;">
+                <div class="patient-title-row">
+                  <span class="color-dot" style="background:${escapeHtml(p.color)}"></span>
+                  <span class="patient-name">${escapeHtml(p.name)}</span>
+                  ${p.pathology ? `<span class="pill" style="background:${escapeHtml(p.color)}">${escapeHtml(p.pathology)}</span>` : ''}
+                </div>
+                <div class="meta-line">${escapeHtml(p.address || 'Adresse non renseignée')} · ${gpsHtml}</div>
+                <div class="days-badges">${daysHtml}</div>
+              </div>
+              <a href="${escapeHtml(buildWazeUrl(p.lat, p.lon, p.address))}" target="_blank" rel="noopener noreferrer" class="btn btn-waze btn-icon" title="Waze" aria-label="Ouvrir dans Waze" data-stop="1">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+              </a>
+            </div>
+          </article>`;
+        }).join('');
+
+        el.querySelectorAll('.card').forEach((card) => {
+          card.addEventListener('click', (e) => {
+            if (e.target.closest('[data-stop]')) return;
+            openDetailSheet(card.dataset.id);
+          });
+        });
+      }
+
+      /* ================= ONGLET 3 : TOURNÉE ================= */
+      function renderTourDayStrip() {
+        const today = getTodayKey();
+        const el = $('tourDayStrip');
+        el.innerHTML = DAYS.map((d) => {
+          const n = (state.tours[d.key] || []).length;
+          return `<button type="button" class="day-chip ${selectedTourDay === d.key ? 'active' : ''} ${d.key === today ? 'today' : ''}" data-day="${d.key}">
+            <span>${d.short}</span><span class="chip-count">${n}</span>
+          </button>`;
+        }).join('');
+        el.querySelectorAll('.day-chip').forEach((b) => {
+          b.addEventListener('click', () => { selectedTourDay = b.dataset.day; renderTourView(); });
+        });
+      }
+
+      function renderTourView() {
+        renderTourDayStrip();
+        const info = getDayInfo(selectedTourDay);
+        const doneSet = getCompletedSet(selectedTourDay);
+        const stops = (state.tours[selectedTourDay] || []).map((id) => state.patients.find((p) => p.id === id)).filter(Boolean);
+        const doneCount = stops.filter((p) => doneSet.has(p.id)).length;
+        const pct = stops.length ? Math.round((doneCount / stops.length) * 100) : 0;
+        const nextStop = stops.find((p) => !doneSet.has(p.id) && (hasCoords(p) || p.address));
+
+        $('tourSummaryContainer').innerHTML = `<div class="tour-summary">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div>
+              <h2 class="tour-title">Tournée du ${info.full}</h2>
+              <div class="tour-stats">${doneCount} / ${stops.length} réalisés cette semaine</div>
+            </div>
+            ${doneCount > 0 ? `<button type="button" class="preset-btn" id="btnResetDayChecks">Réinitialiser</button>` : ''}
+          </div>
+          <div class="progress-bg"><div class="progress-fill" style="width:${pct}%"></div></div>
+          ${nextStop
+            ? `<a href="${escapeHtml(buildWazeUrl(nextStop.lat, nextStop.lon, nextStop.address))}" target="_blank" rel="noopener noreferrer" class="btn btn-waze" style="width:100%;">Patient suivant (Waze) : ${escapeHtml(nextStop.name)}</a>`
+            : `<button type="button" class="btn btn-waze" style="width:100%;" disabled>Patient suivant (Waze)</button>`}
+          <div class="tour-actions-grid">
+            <button type="button" class="btn btn-secondary" id="btnSortProximity" ${stops.length < 3 ? 'disabled' : ''} style="font-size:13px;">Trier par proximité</button>
+            <button type="button" class="btn btn-primary" id="btnMultiAddTour" style="font-size:13px;">+ Ajouter à la tournée</button>
+          </div>
+          <button type="button" class="btn btn-secondary" id="btnViewTourOnMap" ${stops.length === 0 ? 'disabled' : ''} style="width:100%;margin-top:8px;font-size:13px;">Voir sur la carte</button>
+        </div>`;
+
+        $('btnResetDayChecks')?.addEventListener('click', () => {
+          const wk = getMondayIso();
+          if (state.completedByWeek[wk]) state.completedByWeek[wk][selectedTourDay] = [];
+          saveState();
+          renderTourView();
+          if (mapTourModeDay === selectedTourDay) renderMap();
+        });
+        $('btnSortProximity')?.addEventListener('click', () => sortTourByProximity(selectedTourDay));
+        $('btnMultiAddTour')?.addEventListener('click', openMultiAddModal);
+        $('btnViewTourOnMap')?.addEventListener('click', () => {
+          mapTourModeDay = selectedTourDay;
+          $('mapTourDaysBar').classList.add('open');
+          renderMapTourDaysBar();
+          switchTab('map');
+          renderMap();
+          fitVisibleBounds(true);
+        });
+
+        const listEl = $('tourStopsContainer');
+        if (stops.length === 0) {
+          listEl.innerHTML = `<div class="empty-state">
+            <h3>Aucun passage le ${info.full.toLowerCase()}</h3>
+            <p>Utilisez « + Ajouter à la tournée » ou cochez « ${info.short} » sur une fiche patient.</p>
+          </div>`;
+          return;
+        }
+
+        let html = '';
+        stops.forEach((p, idx) => {
+          if (idx > 0) {
+            const prev = stops[idx - 1];
+            if (hasCoords(prev) && hasCoords(p)) {
+              const dist = haversineMeters(prev.lat, prev.lon, p.lat, p.lon);
+              html += `<div class="distance-connector"><span class="distance-pill">↓ ${formatDistance(dist)}</span></div>`;
+            }
+          }
+          const isDone = doneSet.has(p.id);
+          html += `<article class="stop-card ${isDone ? 'done' : ''}" data-id="${escapeHtml(p.id)}" data-idx="${idx}">
+            <div class="stop-row">
+              <div class="drag-handle" aria-label="Maintenir pour déplacer">⋮⋮</div>
+              <div class="order-badge">${idx + 1}</div>
+              <div class="stop-info" data-open="1">
+                <div class="stop-name-row">
+                  <span class="stop-name">${escapeHtml(p.name)}</span>
+                  <button type="button" class="check-btn ${isDone ? 'checked' : ''}" data-action="done">${isDone ? '✓' : 'Fait'}</button>
+                </div>
+                <div class="meta-line" style="margin-top:4px;">
+                  ${p.pathology ? `<span class="pill" style="background:${escapeHtml(p.color)}">${escapeHtml(p.pathology)}</span>` : ''}
+                  ${accuracyBadgeHtml(p.gpsAccuracy)}
+                </div>
+                <div class="meta-line">${escapeHtml(p.address || 'Adresse non renseignée')}</div>
+              </div>
+            </div>
+            <div class="stop-footer">
+              <button type="button" class="arrow-btn" data-action="up" ${idx === 0 ? 'disabled' : ''}>↑</button>
+              <button type="button" class="arrow-btn" data-action="down" ${idx === stops.length - 1 ? 'disabled' : ''}>↓</button>
+              <a href="${escapeHtml(buildWazeUrl(p.lat, p.lon, p.address))}" target="_blank" rel="noopener noreferrer" class="btn btn-waze" style="flex:1;">Waze</a>
+              <button type="button" class="btn btn-danger btn-icon" data-action="remove" title="Retirer de ce jour">×</button>
+            </div>
+          </article>`;
+        });
+
+        listEl.innerHTML = html;
+        listEl.querySelectorAll('.stop-card').forEach((card) => {
+          const id = card.dataset.id;
+          const idx = Number(card.dataset.idx);
+          card.querySelector('[data-action="done"]').addEventListener('click', (e) => { e.stopPropagation(); toggleStopDone(selectedTourDay, id); });
+          card.querySelector('[data-action="up"]').addEventListener('click', () => moveStop(selectedTourDay, idx, idx - 1));
+          card.querySelector('[data-action="down"]').addEventListener('click', () => moveStop(selectedTourDay, idx, idx + 1));
+          card.querySelector('[data-action="remove"]').addEventListener('click', () => removeStopFromDay(selectedTourDay, id, idx));
+          card.querySelector('[data-open="1"]').addEventListener('click', (e) => { if (!e.target.closest('button')) openDetailSheet(id); });
+          card.querySelector('.drag-handle').addEventListener('pointerdown', (e) => startDragReorder(e, card, listEl));
+        });
+      }
+
+      function toggleStopDone(day, id) {
+        const wk = getMondayIso();
+        if (!state.completedByWeek[wk]) state.completedByWeek[wk] = {};
+        if (!Array.isArray(state.completedByWeek[wk][day])) state.completedByWeek[wk][day] = [];
+        const arr = state.completedByWeek[wk][day];
+        const i = arr.indexOf(id);
+        if (i === -1) arr.push(id); else arr.splice(i, 1);
+        saveState();
+        renderTourView();
+        if (mapTourModeDay === day) renderMap();
+      }
+
+      function moveStop(day, from, to) {
+        const arr = state.tours[day] || [];
+        if (to < 0 || to >= arr.length || from === to) return;
+        const [item] = arr.splice(from, 1);
+        arr.splice(to, 0, item);
+        saveState();
+        renderTourView();
+        if (mapTourModeDay === day) renderMap();
+      }
+
+      function removeStopFromDay(day, id, prevIdx) {
+        const p = state.patients.find((x) => x.id === id);
+        if (!p) return;
+        state.tours[day] = (state.tours[day] || []).filter((x) => x !== id);
+        p.visitDays = p.visitDays.filter((d) => d !== day);
+        p.updatedAt = Date.now();
+        saveState();
+        refreshAll();
+        showToast(`Retiré du ${getDayInfo(day).full}`, {
+          undoLabel: 'Annuler',
+          onUndo: () => {
+            if (!p.visitDays.includes(day)) p.visitDays.push(day);
+            const arr = state.tours[day] || [];
+            arr.splice(Math.min(prevIdx, arr.length), 0, id);
+            state.tours[day] = arr;
+            saveState();
+            refreshAll();
+          }
+        });
+      }
+
+      function sortTourByProximity(day) {
+        const prev = [...(state.tours[day] || [])];
+        const stops = prev.map((id) => state.patients.find((p) => p.id === id)).filter(Boolean);
+        const geo = stops.filter(hasCoords);
+        const nonGeo = stops.filter((p) => !hasCoords(p));
+        if (geo.length < 3) { showToast('Au moins 3 patients localisés requis'); return; }
+
+        const rem = [...geo], sorted = [];
+        let cLat, cLon;
+        if (userLocation) { cLat = userLocation.lat; cLon = userLocation.lon; }
+        else { const first = rem.shift(); sorted.push(first); cLat = first.lat; cLon = first.lon; }
+
+        while (rem.length) {
+          let bi = 0, bd = Infinity;
+          rem.forEach((it, i) => {
+            const d = haversineMeters(cLat, cLon, it.lat, it.lon);
+            if (d < bd) { bd = d; bi = i; }
+          });
+          const next = rem.splice(bi, 1)[0];
+          sorted.push(next); cLat = next.lat; cLon = next.lon;
+        }
+        state.tours[day] = [...sorted.map((p) => p.id), ...nonGeo.map((p) => p.id)];
+        saveState();
+        renderTourView();
+        if (mapTourModeDay === day) renderMap();
+        showToast('Tournée triée par proximité', {
+          undoLabel: 'Annuler',
+          onUndo: () => { state.tours[day] = prev; saveState(); renderTourView(); if (mapTourModeDay === day) renderMap(); }
+        });
+      }
+
+      function startDragReorder(e, card, listEl) {
+        e.preventDefault();
+        const scroller = listEl.closest('.scroll-pane');
+        card.classList.add('dragging');
+        card.setPointerCapture?.(e.pointerId);
+
+        const onMove = (ev) => {
+          if (scroller) {
+            const sr = scroller.getBoundingClientRect();
+            if (ev.clientY < sr.top + 60) scroller.scrollTop -= 12;
+            else if (ev.clientY > sr.bottom - 60) scroller.scrollTop += 12;
+          }
+          const all = Array.from(listEl.querySelectorAll('.stop-card'));
+          for (const other of all) {
+            if (other === card) continue;
+            const r = other.getBoundingClientRect();
+            const mid = r.top + r.height / 2;
+            if (ev.clientY < mid && all.indexOf(card) > all.indexOf(other)) { listEl.insertBefore(card, other); break; }
+            if (ev.clientY > mid && all.indexOf(card) < all.indexOf(other)) { listEl.insertBefore(card, other.nextSibling); break; }
+          }
+        };
+
+        const onUp = () => {
+          card.classList.remove('dragging');
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          const order = Array.from(listEl.querySelectorAll('.stop-card')).map((c) => c.dataset.id);
+          if (order.length === (state.tours[selectedTourDay] || []).length) {
+            state.tours[selectedTourDay] = order;
+            saveState();
+          }
+          renderTourView();
+          if (mapTourModeDay === selectedTourDay) renderMap();
+        };
+
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      }
+
+      function openMultiAddModal() {
+        multiAddSelection = new Set(state.tours[selectedTourDay] || []);
+        $('multiAddTitle').textContent = `Tournée – ${getDayInfo(selectedTourDay).full}`;
+        $('multiAddSearch').value = '';
+        renderMultiAddList();
+        $('multiAddBackdrop').classList.add('open');
+      }
+
+      function renderMultiAddList() {
+        const q = $('multiAddSearch').value.trim().toLowerCase();
+        const list = state.patients.filter((p) => !q || `${p.name} ${p.pathology} ${p.address}`.toLowerCase().includes(q));
+        const el = $('multiAddList');
+        if (!list.length) {
+          el.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);">Aucun patient trouvé.</div>`;
+          return;
+        }
+        el.innerHTML = list.map((p) => `<label class="quick-add-row">
+          <input type="checkbox" data-id="${escapeHtml(p.id)}" ${multiAddSelection.has(p.id) ? 'checked' : ''} />
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:800;">${escapeHtml(p.name)}</div>
+            <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(p.pathology || '')}</div>
+          </div>
+        </label>`).join('');
+        el.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            if (cb.checked) multiAddSelection.add(cb.dataset.id);
+            else multiAddSelection.delete(cb.dataset.id);
+          });
+        });
+      }
+
+      /* ================= DÉTAIL PATIENT ================= */
+      function renderDetailGpsCard(p, errText = null) {
+        const el = $('detailGpsCard');
+        if (errText) {
+          el.innerHTML = `<div class="gps-status-card error">${escapeHtml(errText)}</div>`;
+          return;
+        }
+        if (!hasCoords(p)) {
+          el.innerHTML = `<div class="gps-status-card"><span style="color:var(--text-muted);">Aucune position GPS enregistrée pour ce patient.</span></div>`;
+          return;
+        }
+        const ts = p.gpsUpdatedAt ? `Capturé le ${formatDateTimeFr(p.gpsUpdatedAt)}` : 'Coordonnées enregistrées';
+        el.innerHTML = `<div class="gps-status-card">
+          <div class="gps-status-row">
+            <span class="gps-coords">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</span>
+            ${accuracyBadgeHtml(p.gpsAccuracy)}
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);">${escapeHtml(ts)}</div>
+        </div>`;
+      }
+
+      function openDetailSheet(id) {
+        const p = state.patients.find((x) => x.id === id);
+        if (!p) return;
+        selectedDetailId = id;
+        $('detailName').textContent = p.name;
+        const badge = $('detailBadge');
+        badge.textContent = p.pathology || 'Patient';
+        badge.style.background = p.color;
+
+        $('detailDays').innerHTML = p.visitDays.length
+          ? DAYS.filter((d) => p.visitDays.includes(d.key)).map((d) => `<span class="day-badge">${d.short}</span>`).join('')
+          : `<span class="day-badge empty">Aucun jour de passage</span>`;
+
+        const rows = [];
+        rows.push(`<div class="meta-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg><div>${escapeHtml(p.address || 'Adresse non renseignée')}</div></div>`);
+        if (p.notes) rows.push(`<div class="meta-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><div>${escapeHtml(p.notes)}</div></div>`);
+        $('detailMeta').innerHTML = rows.join('');
+
+        renderDetailGpsCard(p);
+        $('detailIgnBanner').innerHTML = '';
+        $('detailWazeBtn').href = buildWazeUrl(p.lat, p.lon, p.address);
+        $('detailBackdrop').classList.add('open');
+      }
+
+      async function captureGpsDetail() {
+        const p = state.patients.find((x) => x.id === selectedDetailId);
+        if (!p) return;
+        const btn = $('detailGpsBtn');
+        const orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span><span>Acquisition GPS…</span>`;
+        $('detailIgnBanner').innerHTML = '';
+
+        try {
+          const pos = await getGpsPosition();
+          const prevSnap = { lat: p.lat, lon: p.lon, address: p.address, gpsAccuracy: p.gpsAccuracy, gpsUpdatedAt: p.gpsUpdatedAt };
+          p.lat = Number(pos.coords.latitude.toFixed(6));
+          p.lon = Number(pos.coords.longitude.toFixed(6));
+          p.gpsAccuracy = Math.round(pos.coords.accuracy);
+          p.gpsUpdatedAt = new Date().toISOString();
+          p.updatedAt = Date.now();
+          saveState();
+          refreshAll();
+          renderDetailGpsCard(p);
+          $('detailWazeBtn').href = buildWazeUrl(p.lat, p.lon, p.address);
+
+          showToast(`GPS enregistré (± ${p.gpsAccuracy} m)`, {
+            undoLabel: 'Annuler',
+            onUndo: () => {
+              Object.assign(p, prevSnap);
+              p.updatedAt = Date.now();
+              saveState();
+              refreshAll();
+              if (selectedDetailId === p.id) openDetailSheet(p.id);
+            }
+          });
+
+          try {
+            const addr = await ignReverse(p.lon, p.lat);
+            if (addr) {
+              if (!p.address.trim()) {
+                p.address = addr;
+                saveState();
+                refreshAll();
+                if (selectedDetailId === p.id) openDetailSheet(p.id);
+              } else if (p.address.trim() !== addr.trim()) {
+                $('detailIgnBanner').innerHTML = `<div class="ign-banner">
+                  <div>Adresse IGN détectée : <strong>${escapeHtml(addr)}</strong></div>
+                  <div class="ign-banner-actions">
+                    <button type="button" class="btn btn-primary" id="btnReplaceDetailAddr" style="min-height:38px;font-size:12.5px;">Remplacer l'adresse</button>
+                    <button type="button" class="btn btn-secondary" id="btnIgnoreDetailAddr" style="min-height:38px;font-size:12.5px;">Ignorer</button>
+                  </div>
+                </div>`;
+                $('btnReplaceDetailAddr')?.addEventListener('click', () => {
+                  const oldAddr = p.address;
+                  p.address = addr;
+                  saveState();
+                  refreshAll();
+                  openDetailSheet(p.id);
+                  showToast('Adresse mise à jour', {
+                    undoLabel: 'Annuler',
+                    onUndo: () => { p.address = oldAddr; saveState(); refreshAll(); if (selectedDetailId === p.id) openDetailSheet(p.id); }
+                  });
+                });
+                $('btnIgnoreDetailAddr')?.addEventListener('click', () => { $('detailIgnBanner').innerHTML = ''; });
+              }
+            }
+          } catch {}
+        } catch (err) {
+          renderDetailGpsCard(p, formatGpsError(err));
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = orig;
+        }
+      }
+
+      /* ================= MODALE CRÉATION / ÉDITION ================= */
+      function renderPathologySuggestions() {
+        $('pathologySuggestions').innerHTML = PATHOLOGY_SUGGESTIONS.map((s) =>
+          `<button type="button" class="preset-btn" data-label="${escapeHtml(s.label)}" data-color="${escapeHtml(s.color)}">${escapeHtml(s.label)}</button>`
+        ).join('');
+        $('pathologySuggestions').querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => {
+            $('fPathology').value = b.dataset.label;
+            formColor = b.dataset.color;
+            renderColorSwatches();
+          });
+        });
+      }
+
+      function renderColorSwatches() {
+        $('colorSwatches').innerHTML = COLOR_SWATCHES.map((c) =>
+          `<button type="button" class="swatch-btn ${formColor.toLowerCase() === c.toLowerCase() ? 'selected' : ''}" style="background:${c};" data-c="${c}" aria-label="Couleur ${c}"></button>`
+        ).join('');
+        $('colorSwatches').querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => { formColor = b.dataset.c; renderColorSwatches(); });
+        });
+      }
+
+      function renderFormDaysGrid() {
+        $('formDaysGrid').innerHTML = DAYS.map((d) =>
+          `<button type="button" class="day-toggle ${formDays.has(d.key) ? 'selected' : ''}" data-day="${d.key}">${d.short}</button>`
+        ).join('');
+        $('formDaysGrid').querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => {
+            if (formDays.has(b.dataset.day)) formDays.delete(b.dataset.day);
+            else formDays.add(b.dataset.day);
+            renderFormDaysGrid();
+          });
+        });
+      }
+
+      function renderFormGpsCard(errText = null) {
+        const btn = $('formGpsBtn');
+        const label = btn.querySelector('span');
+        if (isFiniteNum(formLat) && isFiniteNum(formLon)) label.textContent = 'Recapter';
+        else label.textContent = 'Capter ma position GPS actuelle';
+
+        const el = $('formGpsCard');
+        if (errText) { el.innerHTML = `<div class="gps-status-card error">${escapeHtml(errText)}</div>`; return; }
+        if (!isFiniteNum(formLat) || !isFiniteNum(formLon)) { el.innerHTML = ''; return; }
+        el.innerHTML = `<div class="gps-status-card">
+          <div class="gps-status-row">
+            <span class="gps-coords">${formLat.toFixed(5)}, ${formLon.toFixed(5)}</span>
+            ${accuracyBadgeHtml(formGpsAccuracy)}
+          </div>
+          ${formGpsUpdatedAt ? `<div style="font-size:12px;color:var(--text-muted);">Capturé le ${escapeHtml(formatDateTimeFr(formGpsUpdatedAt))}</div>` : ''}
+        </div>`;
+        $('fLat').value = formLat;
+        $('fLon').value = formLon;
+      }
+
+      async function captureGpsForm() {
+        const btn = $('formGpsBtn');
+        const orig = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span><span>Acquisition GPS…</span>`;
+        $('formIgnBanner').innerHTML = '';
+
+        try {
+          const pos = await getGpsPosition();
+          formLat = Number(pos.coords.latitude.toFixed(6));
+          formLon = Number(pos.coords.longitude.toFixed(6));
+          formGpsAccuracy = Math.round(pos.coords.accuracy);
+          formGpsUpdatedAt = new Date().toISOString();
+          renderFormGpsCard();
+          showToast(`GPS capturé (± ${formGpsAccuracy} m)`);
+
+          try {
+            const addr = await ignReverse(formLon, formLat);
+            if (addr) {
+              const cur = $('fAddress').value.trim();
+              if (!cur) $('fAddress').value = addr;
+              else if (cur !== addr.trim()) {
+                $('formIgnBanner').innerHTML = `<div class="ign-banner">
+                  <div>Adresse détectée : <strong>${escapeHtml(addr)}</strong></div>
+                  <div class="ign-banner-actions">
+                    <button type="button" class="btn btn-primary" id="btnReplaceFormAddr" style="min-height:36px;font-size:12.5px;">Remplacer l'adresse</button>
+                    <button type="button" class="btn btn-secondary" id="btnIgnoreFormAddr" style="min-height:36px;font-size:12.5px;">Ignorer</button>
+                  </div>
+                </div>`;
+                $('btnReplaceFormAddr')?.addEventListener('click', () => { $('fAddress').value = addr; $('formIgnBanner').innerHTML = ''; });
+                $('btnIgnoreFormAddr')?.addEventListener('click', () => { $('formIgnBanner').innerHTML = ''; });
+              }
+            }
+          } catch {}
+        } catch (err) {
+          renderFormGpsCard(formatGpsError(err));
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = orig;
+          renderFormGpsCard();
+        }
+      }
+
+      function openPatientModal(id = null, prefill = null) {
+        editingPatientId = id;
+        $('formError').classList.remove('show');
+        $('addressSuggestions').classList.remove('open');
+        $('formIgnBanner').innerHTML = '';
+
+        if (id) {
+          const p = state.patients.find((x) => x.id === id);
+          if (!p) return;
+          $('formTitle').textContent = 'Modifier le patient';
+          $('fName').value = p.name;
+          $('fPathology').value = p.pathology;
+          formColor = p.color || '#0F766E';
+          $('fAddress').value = p.address;
+          formLat = hasCoords(p) ? p.lat : null;
+          formLon = hasCoords(p) ? p.lon : null;
+          formGpsAccuracy = p.gpsAccuracy;
+          formGpsUpdatedAt = p.gpsUpdatedAt;
+          formDays = new Set(p.visitDays);
+          $('fNotes').value = p.notes;
+        } else {
+          $('formTitle').textContent = 'Nouveau patient';
+          $('fName').value = '';
+          $('fPathology').value = '';
+          formColor = '#0F766E';
+          $('fAddress').value = '';
+          formLat = isFiniteNum(prefill?.lat) ? prefill.lat : null;
+          formLon = isFiniteNum(prefill?.lon) ? prefill.lon : null;
+          formGpsAccuracy = null;
+          formGpsUpdatedAt = null;
+          formDays = new Set(prefill?.visitDays || []);
+          $('fLat').value = formLat ?? '';
+          $('fLon').value = formLon ?? '';
+          $('fNotes').value = '';
+        }
+
+        renderPathologySuggestions();
+        renderColorSwatches();
+        renderFormDaysGrid();
+        renderFormGpsCard();
+        $('formBackdrop').classList.add('open');
+      }
+
+      function savePatientForm() {
+        const name = $('fName').value.trim();
+        const pathology = $('fPathology').value.trim();
+        if (!name || !pathology) {
+          $('formError').textContent = 'Le nom du patient et la pathologie sont obligatoires.';
+          $('formError').classList.add('show');
+          return;
+        }
+
+        const la = parseFloat($('fLat').value);
+        const lo = parseFloat($('fLon').value);
+        const lat = Number.isFinite(la) ? la : formLat;
+        const lon = Number.isFinite(lo) ? lo : formLon;
+        const address = $('fAddress').value.trim();
+        const notes = $('fNotes').value.trim();
+        const visitDays = DAY_KEYS.filter((d) => formDays.has(d));
+        const now = Date.now();
+
+        let p;
+        if (editingPatientId) {
+          p = state.patients.find((x) => x.id === editingPatientId);
+          if (!p) return;
+          Object.assign(p, { name, pathology, color: formColor, address, notes, lat, lon, gpsAccuracy: formGpsAccuracy, gpsUpdatedAt: formGpsUpdatedAt, visitDays, updatedAt: now });
+          showToast('Fiche patient mise à jour');
+        } else {
+          p = {
+            id: 'p-' + now + '-' + Math.random().toString(36).slice(2, 6),
+            name, pathology, color: formColor, address, notes, lat, lon,
+            gpsAccuracy: formGpsAccuracy, gpsUpdatedAt: formGpsUpdatedAt,
+            visitDays, createdAt: now, updatedAt: now
+          };
+          state.patients.push(p);
+          showToast('Patient ajouté');
+        }
+
+        syncPatientTours(p);
+        saveState();
+        $('formBackdrop').classList.remove('open');
+        refreshAll();
+      }
+
+      function deletePatientPrompt(id) {
+        const p = state.patients.find((x) => x.id === id);
+        if (!p) return;
+        showDialog('Supprimer le patient ?', `Supprimer définitivement « ${p.name} » et le retirer de toutes les tournées ?`, [
+          { label: 'Annuler', cls: 'btn-secondary' },
+          {
+            label: 'Supprimer',
+            cls: 'btn-danger',
+            onClick: () => {
+              const snapPatient = { ...p, visitDays: [...p.visitDays] };
+              const snapTours = JSON.parse(JSON.stringify(state.tours));
+              state.patients = state.patients.filter((x) => x.id !== id);
+              DAY_KEYS.forEach((d) => { state.tours[d] = (state.tours[d] || []).filter((x) => x !== id); });
+              saveState();
+              $('detailBackdrop').classList.remove('open');
+              refreshAll();
+              showToast('Patient supprimé', {
+                undoLabel: 'Annuler',
+                onUndo: () => {
+                  state.patients.push(snapPatient);
+                  state.tours = snapTours;
+                  saveState();
+                  refreshAll();
+                }
+              });
+            }
+          }
+        ]);
+      }
+
+      /* ================= PIN (SHA-256) ================= */
+      async function sha256Hex(str) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('domikine:' + str));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      function updateSettingsUI() {
+        const hasCrypto = Boolean(window.crypto && window.crypto.subtle);
+        $('pinHttpsWarning').classList.toggle('show', !hasCrypto);
+        $('btnTogglePin').disabled = !hasCrypto;
+        $('btnTogglePin').textContent = state.settings.pinHash ? 'Désactiver le code PIN' : 'Activer le code PIN';
+        $('btnChangePin').style.display = state.settings.pinHash && hasCrypto ? 'inline-flex' : 'none';
+        $('lastExportLabel').textContent = state.settings.lastExportAt
+          ? `Dernière sauvegarde : ${formatDateTimeFr(state.settings.lastExportAt)}`
+          : 'Dernière sauvegarde : aucune exportation effectuée.';
+      }
+
+      function openPinPad(mode, msg) {
+        pinMode = mode;
+        pinEntry = '';
+        $('pinLockMsg').textContent = msg;
+        document.querySelectorAll('#pinDots .pin-dot').forEach((d) => d.classList.remove('filled'));
+        $('pinLockScreen').classList.add('active');
+      }
+
+      function initPinPad() {
+        const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '✕', '0', '⌫'];
+        $('pinPad').innerHTML = keys.map((k) => `<button type="button" class="pin-key" data-k="${k}">${k}</button>`).join('');
+        $('pinPad').querySelectorAll('button').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const k = btn.dataset.k;
+            if (k === '✕') {
+              if (pinMode === 'setup') $('pinLockScreen').classList.remove('active');
+              pinEntry = '';
+            } else if (k === '⌫') pinEntry = pinEntry.slice(0, -1);
+            else if (pinEntry.length < 4) pinEntry += k;
+
+            document.querySelectorAll('#pinDots .pin-dot').forEach((d, i) => d.classList.toggle('filled', i < pinEntry.length));
+            if (pinEntry.length === 4) {
+              try {
+                const hash = await sha256Hex(pinEntry);
+                if (pinMode === 'setup') {
+                  state.settings.pinHash = hash;
+                  saveState();
+                  updateSettingsUI();
+                  $('pinLockScreen').classList.remove('active');
+                  showToast('Code PIN activé');
+                } else if (hash === state.settings.pinHash) {
+                  $('pinLockScreen').classList.remove('active');
+                } else {
+                  pinEntry = '';
+                  document.querySelectorAll('#pinDots .pin-dot').forEach((d) => d.classList.remove('filled'));
+                  $('pinLockMsg').textContent = 'Code incorrect. Réessayez.';
+                }
+              } catch {
+                showToast('Chiffrement indisponible hors HTTPS');
+              }
+            }
+          });
+        });
+        if (state.settings.pinHash && window.crypto?.subtle) {
+          openPinPad('unlock', 'Saisissez votre code PIN à 4 chiffres');
+        }
+      }
+
+      /* ================= NAVIGATION & REFRESH ================= */
+      function switchTab(tab) {
+        activeTab = tab;
+        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+        $('view' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+        document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+
+        const header = $('mainHeader');
+        if (tab === 'map') {
+          header.style.display = 'none';
+          if (map) setTimeout(() => map.invalidateSize(), 120);
+        } else {
+          header.style.display = 'flex';
+          const n = state.patients.length;
+          if (tab === 'patients') {
+            $('headerTitle').textContent = 'Patients';
+            $('headerSub').textContent = `Domi-Kiné · ${n} patient${n > 1 ? 's' : ''}`;
+            $('headerAddBtn').style.display = 'inline-flex';
+          } else if (tab === 'tour') {
+            $('headerTitle').textContent = 'Tournée';
+            $('headerSub').textContent = `Domi-Kiné · ${getDayInfo(selectedTourDay).full}`;
+            $('headerAddBtn').style.display = 'inline-flex';
+          } else {
+            $('headerTitle').textContent = 'Réglages';
+            $('headerSub').textContent = 'Domi-Kiné · Version locale';
+            $('headerAddBtn').style.display = 'none';
+          }
+        }
+      }
+
+      function refreshAll() {
+        renderMap();
+        renderPatientsDayFilterStrip();
+        renderPatientsList();
+        renderTourView();
+        updateSettingsUI();
+        if (activeTab !== 'map') switchTab(activeTab);
+      }
+
+      /* ================= ÉVÉNEMENTS ================= */
+      function bindEvents() {
+        document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+        $('headerAddBtn').addEventListener('click', () => openPatientModal(null, activeTab === 'tour' ? { visitDays: [selectedTourDay] } : null));
+
+        // Carte
+        $('btnToggleMapTourMode').addEventListener('click', () => {
+          const bar = $('mapTourDaysBar');
+          if (mapTourModeDay) {
+            mapTourModeDay = null;
+            bar.classList.remove('open');
+          } else {
+            mapTourModeDay = getTodayKey();
+            renderMapTourDaysBar();
+            bar.classList.add('open');
+          }
+          renderMap();
+          fitVisibleBounds(false);
+        });
+        $('btnLocateMe').addEventListener('click', locateMe);
+        $('btnRecenter').addEventListener('click', () => fitVisibleBounds(true));
+        $('btnPinMode').addEventListener('click', () => (isPinMode ? exitPinMode() : enterPinMode()));
+        $('mapBannerAction').addEventListener('click', () => {
+          if (isPinMode) exitPinMode();
+          else if (mapTourModeDay) {
+            mapTourModeDay = null;
+            $('mapTourDaysBar').classList.remove('open');
+            renderMap();
+            fitVisibleBounds(false);
+          }
+        });
+
+        // Patients
+        $('patientsSearchInput').addEventListener('input', (e) => {
+          patientsSearch = e.target.value;
+          $('clearPatientsSearch').classList.toggle('show', patientsSearch.length > 0);
+          renderPatientsList();
+        });
+        $('clearPatientsSearch').addEventListener('click', () => {
+          patientsSearch = '';
+          $('patientsSearchInput').value = '';
+          $('clearPatientsSearch').classList.remove('show');
+          renderPatientsList();
+        });
+
+        // Détail patient
+        $('closeDetailBtn').addEventListener('click', () => $('detailBackdrop').classList.remove('open'));
+        $('detailBackdrop').addEventListener('click', (e) => { if (e.target === $('detailBackdrop')) $('detailBackdrop').classList.remove('open'); });
+        $('detailGpsBtn').addEventListener('click', captureGpsDetail);
+        $('detailEditBtn').addEventListener('click', () => { const id = selectedDetailId; $('detailBackdrop').classList.remove('open'); openPatientModal(id); });
+        $('detailCenterBtn').addEventListener('click', () => {
+          const p = state.patients.find((x) => x.id === selectedDetailId);
+          if (!hasCoords(p)) { showToast('Aucune position GPS enregistrée'); return; }
+          $('detailBackdrop').classList.remove('open');
+          switchTab('map');
+          map.setView([p.lat, p.lon], 16, { animate: true });
+        });
+        $('detailDeleteBtn').addEventListener('click', () => deletePatientPrompt(selectedDetailId));
+
+        // Formulaire patient
+        $('closeFormBtn').addEventListener('click', () => $('formBackdrop').classList.remove('open'));
+        $('cancelFormBtn').addEventListener('click', () => $('formBackdrop').classList.remove('open'));
+        $('saveFormBtn').addEventListener('click', savePatientForm);
+        $('formGpsBtn').addEventListener('click', captureGpsForm);
+        document.querySelectorAll('.preset-btn[data-preset]').forEach((b) => {
+          b.addEventListener('click', () => {
+            formDays = new Set(b.dataset.preset ? b.dataset.preset.split(',') : []);
+            renderFormDaysGrid();
+          });
+        });
+
+        ['fLat', 'fLon'].forEach((id) => {
+          $(id).addEventListener('input', () => {
+            const la = parseFloat($('fLat').value), lo = parseFloat($('fLon').value);
+            formLat = Number.isFinite(la) ? la : null;
+            formLon = Number.isFinite(lo) ? lo : null;
+            renderFormGpsCard();
+          });
+        });
+
+        // Autocomplétion IGN (debounce 300ms + AbortController)
+        $('fAddress').addEventListener('input', (e) => {
+          const q = e.target.value.trim();
+          clearTimeout(autocompleteTimer);
+          if (autocompleteAbort) { autocompleteAbort.abort(); autocompleteAbort = null; }
+          const list = $('addressSuggestions');
+          if (q.length < 3) { list.classList.remove('open'); return; }
+
+          autocompleteTimer = setTimeout(async () => {
+            autocompleteAbort = new AbortController();
+            try {
+              const items = await ignSearch(q, autocompleteAbort.signal);
+              if (!items.length) { list.classList.remove('open'); return; }
+              list.innerHTML = items.map((it, i) => `<button type="button" class="suggestion-item" data-i="${i}">${escapeHtml(it.label)}</button>`).join('');
+              list.classList.add('open');
+              list.querySelectorAll('.suggestion-item').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                  const chosen = items[Number(btn.dataset.i)];
+                  $('fAddress').value = chosen.label;
+                  formLat = Number(chosen.lat.toFixed(6));
+                  formLon = Number(chosen.lon.toFixed(6));
+                  formGpsAccuracy = null;
+                  formGpsUpdatedAt = null;
+                  list.classList.remove('open');
+                  renderFormGpsCard();
+                });
+              });
+            } catch (err) {
+              if (err.name !== 'AbortError') list.classList.remove('open');
+            }
+          }, 300);
+        });
+
+        // Multi-ajout Tournée
+        $('closeMultiAddBtn').addEventListener('click', () => $('multiAddBackdrop').classList.remove('open'));
+        $('cancelMultiAddBtn').addEventListener('click', () => $('multiAddBackdrop').classList.remove('open'));
+        $('multiAddSearch').addEventListener('input', renderMultiAddList);
+        $('saveMultiAddBtn').addEventListener('click', () => {
+          state.patients.forEach((p) => {
+            const has = multiAddSelection.has(p.id);
+            const inDays = p.visitDays.includes(selectedTourDay);
+            if (has && !inDays) p.visitDays.push(selectedTourDay);
+            if (!has && inDays) p.visitDays = p.visitDays.filter((d) => d !== selectedTourDay);
+            syncPatientTours(p);
+          });
+          saveState();
+          $('multiAddBackdrop').classList.remove('open');
+          refreshAll();
+          showToast('Tournée mise à jour');
+        });
+
+        // Réglages PIN
+        $('btnTogglePin').addEventListener('click', () => {
+          if (state.settings.pinHash) {
+            showDialog('Désactiver le code PIN ?', 'Domi-Kiné s’ouvrira sans verrouillage.', [
+              { label: 'Annuler', cls: 'btn-secondary' },
+              { label: 'Désactiver', cls: 'btn-danger', onClick: () => { state.settings.pinHash = null; saveState(); updateSettingsUI(); showToast('Code PIN désactivé'); } }
+            ]);
+          } else openPinPad('setup', 'Choisissez un nouveau code à 4 chiffres');
+        });
+        $('btnChangePin').addEventListener('click', () => openPinPad('setup', 'Nouveau code PIN à 4 chiffres'));
+
+        // Export JSON
+        $('btnExportJson').addEventListener('click', () => {
+          const d = new Date();
+          const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          state.settings.lastExportAt = d.toISOString();
+          saveState();
+          updateSettingsUI();
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+          a.download = `domi-kine-sauvegarde-${ds}.json`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast('Sauvegarde exportée');
+        });
+
+        // Import JSON (Remplacer ou Fusionner)
+        $('btnImportJson').addEventListener('click', () => $('importFileInput').click());
+        $('importFileInput').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              const incoming = sanitizeState(Array.isArray(parsed) ? { patients: parsed } : parsed);
+              showDialog('Importer une sauvegarde', `${incoming.patients.length} patient(s) détecté(s). Comment importer ?`, [
+                {
+                  label: 'Remplacer toutes les données',
+                  cls: 'btn-danger',
+                  onClick: () => { state = incoming; saveState(); refreshAll(); fitVisibleBounds(false); showToast('Données remplacées'); }
+                },
+                {
+                  label: 'Fusionner avec l’existant',
+                  cls: 'btn-primary',
+                  onClick: () => {
+                    const existingIds = new Set(state.patients.map((p) => p.id));
+                    incoming.patients.forEach((p) => {
+                      if (!existingIds.has(p.id)) { state.patients.push(p); syncPatientTours(p); }
+                    });
+                    saveState();
+                    refreshAll();
+                    fitVisibleBounds(false);
+                    showToast('Données fusionnées');
+                  }
+                },
+                { label: 'Annuler', cls: 'btn-secondary' }
+              ]);
+            } catch {
+              showToast('Fichier JSON invalide');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+
+        // Effacer toutes les données (double confirmation)
+        $('btnClearAllData').addEventListener('click', () => {
+          showDialog('Effacer toutes les données ?', 'Cette action supprimera tous vos patients et tournées de ce téléphone.', [
+            { label: 'Annuler', cls: 'btn-secondary' },
+            {
+              label: 'Continuer',
+              cls: 'btn-danger',
+              onClick: () => {
+                showDialog('Dernière confirmation', 'Confirmez-vous la suppression définitive et irréversible ?', [
+                  { label: 'Annuler', cls: 'btn-secondary' },
+                  {
+                    label: 'Tout effacer',
+                    cls: 'btn-danger',
+                    onClick: () => { state = createEmptyState(); saveState(); refreshAll(); showToast('Toutes les données ont été effacées'); }
+                  }
+                ]);
+              }
+            }
+          ]);
+        });
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        generateAppleTouchIcon();
+        loadState();
+        initPinPad();
+        bindEvents();
+        refreshAll();
+        initMap();
+      });
+    })();
+  </script>
+</body>
+</html>
